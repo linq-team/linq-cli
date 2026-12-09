@@ -17,15 +17,15 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
 
+      - uses: ./.github/actions/setup
+
       # The repo's package.json holds a placeholder version; stamp the release version.
       - name: Stamp release version
         if: ${{ inputs.tag != '' }}
         shell: bash
-        run: |
-          TAG="${{ inputs.tag }}"
-          npm pkg set version="${TAG#v}"
-
-      - uses: ./.github/actions/setup
+        env:
+          TAG: ${{ inputs.tag }}
+        run: npm pkg set version="${TAG#v}"
 
       - name: Pack deb
         run: npx oclif pack deb
@@ -59,15 +59,15 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
 
+      - uses: ./.github/actions/setup
+
       # The repo's package.json holds a placeholder version; stamp the release version.
       - name: Stamp release version
         if: ${{ inputs.tag != '' }}
         shell: bash
-        run: |
-          TAG="${{ inputs.tag }}"
-          npm pkg set version="${TAG#v}"
-
-      - uses: ./.github/actions/setup
+        env:
+          TAG: ${{ inputs.tag }}
+        run: npm pkg set version="${TAG#v}"
 
       - name: Install NSIS
         run: choco install nsis -y
@@ -104,15 +104,15 @@ jobs:
         with:
           ref: ${{ inputs.tag }}
 
+      - uses: ./.github/actions/setup
+
       # The repo's package.json holds a placeholder version; stamp the release version.
       - name: Stamp release version
         if: ${{ inputs.tag != '' }}
         shell: bash
-        run: |
-          TAG="${{ inputs.tag }}"
-          npm pkg set version="${TAG#v}"
-
-      - uses: ./.github/actions/setup
+        env:
+          TAG: ${{ inputs.tag }}
+        run: npm pkg set version="${TAG#v}"
 
       - name: Import signing certificates
         if: ${{ inputs.tag != '' }}
