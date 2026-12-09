@@ -75,6 +75,7 @@ jobs:
             depends_on "node@22"
 
             def install
+              system "npm", "pkg", "set", "version=#{version}"
               system "npm", "install", *std_npm_args(prefix: false)
               system "npm", "run", "build"
               system "npx", "oclif", "manifest"

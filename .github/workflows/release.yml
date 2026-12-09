@@ -17,7 +17,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -39,7 +38,10 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # Tags, GitHub release and npm publish only: nothing is pushed to main.
+      # @semantic-release/npm stamps the version into package.json in this
+      # runner before publishing.
       - name: Semantic Release
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release

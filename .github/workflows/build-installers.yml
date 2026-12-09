@@ -14,7 +14,18 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
       - uses: ./.github/actions/setup
+
+      # The repo's package.json holds a placeholder version; stamp the release version.
+      - name: Stamp release version
+        if: ${{ inputs.tag != '' }}
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: npm pkg set version="${TAG#v}"
 
       - name: Pack deb
         run: npx oclif pack deb
@@ -45,7 +56,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
       - uses: ./.github/actions/setup
+
+      # The repo's package.json holds a placeholder version; stamp the release version.
+      - name: Stamp release version
+        if: ${{ inputs.tag != '' }}
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: npm pkg set version="${TAG#v}"
 
       - name: Install NSIS
         run: choco install nsis -y
@@ -79,7 +101,18 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
       - uses: ./.github/actions/setup
+
+      # The repo's package.json holds a placeholder version; stamp the release version.
+      - name: Stamp release version
+        if: ${{ inputs.tag != '' }}
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: npm pkg set version="${TAG#v}"
 
       - name: Import signing certificates
         if: ${{ inputs.tag != '' }}
