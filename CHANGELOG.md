@@ -1,3 +1,7 @@
+# Changelog
+
+Release notes after 2.8.0 are published on [GitHub Releases](https://github.com/linq-team/linq-cli/releases). This file is no longer updated.
+
 # [2.8.0](https://github.com/linq-team/linq-cli/compare/v2.7.0...v2.8.0) (2026-11-18)
 
 
