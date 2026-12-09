@@ -38,7 +38,7 @@ jobs:
       - name: Run tests
         run: npm test
 
-      # Tags and the GitHub release only: nothing is committed back to main.
+      # Tags, GitHub release and npm publish only: nothing is pushed to main.
       # @semantic-release/npm stamps the version into package.json in this
       # runner before publishing.
       - name: Semantic Release
