@@ -125,6 +125,16 @@ describe('webhooks create', () => {
     expect(callsExcludingCatalog(mockFetch)).toHaveLength(0);
   });
 
+  it('rejects an events list with no event names', async () => {
+    mockWithEventCatalog(mockFetch, () => createMockResponse(201, {}));
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksCreate(['--url', 'https://example.com/webhook', '--events', ','], config);
+
+    await expect(cmd.run()).rejects.toThrow('No events given');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('requires url flag', async () => {
     const config = await Config.load({ root: process.cwd() });
     const cmd = new WebhooksCreate(['--events', 'message.received'], config);

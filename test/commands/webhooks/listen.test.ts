@@ -303,6 +303,34 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     expect(chatLogLines).toHaveLength(0);
   });
 
+  it('ignores a trailing comma in --events', async () => {
+    wsMessages = [
+      signedRelayMessage(JSON.stringify({ event_type: 'message.received', message: { id: 'msg_1', body: 'Hello' } })),
+      signedRelayMessage(JSON.stringify({ event_type: 'chat.created', chat: { id: 'chat_1' } })),
+    ];
+    setupApiMocks();
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksListen(['--events', 'message.received,'], config);
+    captureOutput(cmd);
+    await runAndShutdown(cmd);
+
+    const create = mockFetch.mock.calls.find(
+      ([urlArg, initArg]: [string, RequestInit?]) => urlArg.endsWith('/webhook-subscriptions') && initArg?.method === 'POST'
+    );
+    expect(JSON.parse(create![1].body as string).subscribed_events).toEqual(['message.received']);
+    expect(logs.filter((l) => l.includes('[chat.created]'))).toHaveLength(0);
+  });
+
+  it('rejects an events list with no event names', async () => {
+    setupApiMocks();
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksListen(['--events', ','], config);
+    captureOutput(cmd);
+    await expect(cmd.run()).rejects.toThrow('EEXIT: 1');
+    expect(logs.join('\n')).toContain('No events given');
+  });
+
   it('outputs raw JSON with --json flag', async () => {
     wsMessages = [
       signedRelayMessage(JSON.stringify({ event_type: 'message.received', message: { id: 'msg_1', body: 'Hello' } })),

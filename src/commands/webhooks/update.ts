@@ -8,6 +8,7 @@ import {
   fetchWebhookEvents,
   findInvalidEvents,
   invalidEventsMessage,
+  NO_EVENTS_MESSAGE,
   parseEventList,
   type WebhookEventType,
 } from '../../lib/webhook-events.js';
@@ -62,6 +63,9 @@ export default class WebhooksUpdate extends BaseCommand {
 
     if (!flags.url && !flags.events && !flags.activate && !flags.deactivate) {
       bail(this, flags.json, 'At least one of --url, --events, --activate, or --deactivate is required');
+    }
+    if (flags.events !== undefined && parseEventList(flags.events).length === 0) {
+      bail(this, flags.json, NO_EVENTS_MESSAGE);
     }
 
     // Determine is_active value

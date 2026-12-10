@@ -8,6 +8,7 @@ import {
   fetchWebhookEvents,
   findInvalidEvents,
   invalidEventsMessage,
+  NO_EVENTS_MESSAGE,
   parseEventList,
   type WebhookEventType,
 } from '../../lib/webhook-events.js';
@@ -51,6 +52,9 @@ export default class WebhooksCreate extends BaseCommand {
 
     if (!flags['all-events'] && !flags.events) {
       bail(this, flags.json, 'Either --events or --all-events is required');
+    }
+    if (!flags['all-events'] && parseEventList(flags.events!).length === 0) {
+      bail(this, flags.json, NO_EVENTS_MESSAGE);
     }
 
     const config = await loadConfig(flags.profile);

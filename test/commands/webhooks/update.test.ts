@@ -126,6 +126,16 @@ describe('webhooks update', () => {
     expect(callsExcludingCatalog(mockFetch)).toHaveLength(0);
   });
 
+  it('rejects an events list with no event names', async () => {
+    mockWithEventCatalog(mockFetch, () => createMockResponse(200, {}));
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksUpdate(['webhook-123', '--events', ' , '], config);
+
+    await expect(cmd.run()).rejects.toThrow('No events given');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('activates webhook', async () => {
     mockWithEventCatalog(mockFetch, () =>
       createMockResponse(200, {

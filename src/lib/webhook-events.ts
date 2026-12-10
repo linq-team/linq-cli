@@ -19,6 +19,9 @@ export function parseEventList(events: string): string[] {
     .filter(Boolean);
 }
 
+export const NO_EVENTS_MESSAGE =
+  'No events given. Pass a comma-separated list to --events.';
+
 export function findInvalidEvents(
   requested: string[],
   valid: readonly string[]

@@ -6,7 +6,13 @@ import { BaseCommand } from '../../lib/base-command.js';
 import { loadConfig, requireToken } from '../../lib/config.js';
 import { createApiClient } from '../../lib/api-client.js';
 import { formatLogLine } from '../../lib/webhook-format.js';
-import { fetchWebhookEvents, findInvalidEvents, parseEventList, type WebhookEventType } from '../../lib/webhook-events.js';
+import {
+  fetchWebhookEvents,
+  findInvalidEvents,
+  NO_EVENTS_MESSAGE,
+  parseEventList,
+  type WebhookEventType,
+} from '../../lib/webhook-events.js';
 import * as crypto from 'node:crypto';
 
 /**
@@ -140,6 +146,10 @@ export default class WebhooksListen extends BaseCommand {
     let subscribedEvents: WebhookEventType[];
     if (flags.events) {
       const eventList = parseEventList(flags.events);
+      if (eventList.length === 0) {
+        this.log(chalk.red(`\n  ${NO_EVENTS_MESSAGE}\n`));
+        this.exit(1);
+      }
       const invalid = findInvalidEvents(eventList, validEvents);
       if (invalid.length > 0) {
         this.log(chalk.red(`\n  Unknown event${invalid.length > 1 ? 's' : ''}: ${invalid.join(', ')}\n`));
@@ -151,7 +161,7 @@ export default class WebhooksListen extends BaseCommand {
       subscribedEvents = [...validEvents];
     }
 
-    const eventFilter = flags.events?.split(',').map((e) => e.trim()) || null;
+    const eventFilter = flags.events ? parseEventList(flags.events) : null;
 
     // Validate forward URL if specified
     if (forwardTo) {
