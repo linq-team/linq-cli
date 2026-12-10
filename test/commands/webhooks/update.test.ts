@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import WebhooksUpdate from '../../../src/commands/webhooks/update.js';
+import { CATALOG_EVENTS, callsExcludingCatalog, mockWithEventCatalog } from '../../helpers/webhook-events.js';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -39,7 +40,7 @@ describe('webhooks update', () => {
   });
 
   it('updates webhook URL', async () => {
-    mockFetch.mockResolvedValue(
+    mockWithEventCatalog(mockFetch, () =>
       createMockResponse(200, {
         id: 'webhook-123',
         created_at: '2024-01-15T10:00:00Z',
@@ -57,8 +58,8 @@ describe('webhooks update', () => {
     );
     await cmd.run();
 
-    expect(mockFetch).toHaveBeenCalledOnce();
-    const [url, init] = mockFetch.mock.calls[0];
+    expect(callsExcludingCatalog(mockFetch)).toHaveLength(1);
+    const [url, init] = callsExcludingCatalog(mockFetch)[0];
     expect(url).toBe(
       'https://api.linqapp.com/api/partner/v3/webhook-subscriptions/webhook-123'
     );
@@ -69,7 +70,7 @@ describe('webhooks update', () => {
   });
 
   it('updates webhook events', async () => {
-    mockFetch.mockResolvedValue(
+    mockWithEventCatalog(mockFetch, () =>
       createMockResponse(200, {
         id: 'webhook-123',
         created_at: '2024-01-15T10:00:00Z',
@@ -87,13 +88,46 @@ describe('webhooks update', () => {
     );
     await cmd.run();
 
-    const [, init] = mockFetch.mock.calls[0];
+    const [, init] = callsExcludingCatalog(mockFetch)[0];
     const body = JSON.parse((init as RequestInit).body as string);
     expect(body.subscribed_events).toEqual(['message.received', 'chat.created']);
   });
 
+  it('accepts poll events listed by the API', async () => {
+    mockWithEventCatalog(mockFetch, () =>
+      createMockResponse(200, {
+        id: 'webhook-123',
+        created_at: '2024-01-15T10:00:00Z',
+        is_active: true,
+        subscribed_events: ['message.received', 'poll.vote.added'],
+        target_url: 'https://example.com/webhook',
+        updated_at: '2024-01-15T11:00:00Z',
+      })
+    );
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksUpdate(['webhook-123', '--events', 'message.received,poll.vote.added'], config);
+    await cmd.run();
+
+    const [, init] = callsExcludingCatalog(mockFetch)[0];
+    expect(JSON.parse((init as RequestInit).body as string).subscribed_events).toEqual([
+      'message.received',
+      'poll.vote.added',
+    ]);
+  });
+
+  it('rejects events the API does not list without updating', async () => {
+    mockWithEventCatalog(mockFetch, () => createMockResponse(200, {}));
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksUpdate(['webhook-123', '--events', 'not.real'], config);
+
+    await expect(cmd.run()).rejects.toThrow('Invalid event: not.real');
+    expect(callsExcludingCatalog(mockFetch)).toHaveLength(0);
+  });
+
   it('activates webhook', async () => {
-    mockFetch.mockResolvedValue(
+    mockWithEventCatalog(mockFetch, () =>
       createMockResponse(200, {
         id: 'webhook-123',
         created_at: '2024-01-15T10:00:00Z',
@@ -108,13 +142,13 @@ describe('webhooks update', () => {
     const cmd = new WebhooksUpdate(['webhook-123', '--activate'], config);
     await cmd.run();
 
-    const [, init] = mockFetch.mock.calls[0];
+    const [, init] = callsExcludingCatalog(mockFetch)[0];
     const body = JSON.parse((init as RequestInit).body as string);
     expect(body.is_active).toBe(true);
   });
 
   it('deactivates webhook', async () => {
-    mockFetch.mockResolvedValue(
+    mockWithEventCatalog(mockFetch, () =>
       createMockResponse(200, {
         id: 'webhook-123',
         created_at: '2024-01-15T10:00:00Z',
@@ -129,7 +163,7 @@ describe('webhooks update', () => {
     const cmd = new WebhooksUpdate(['webhook-123', '--deactivate'], config);
     await cmd.run();
 
-    const [, init] = mockFetch.mock.calls[0];
+    const [, init] = callsExcludingCatalog(mockFetch)[0];
     const body = JSON.parse((init as RequestInit).body as string);
     expect(body.is_active).toBe(false);
   });

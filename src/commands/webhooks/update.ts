@@ -4,29 +4,13 @@ import { BaseCommand } from '../../lib/base-command.js';
 import { loadConfig, requireToken } from '../../lib/config.js';
 import { createApiClient } from '../../lib/api-client.js';
 import { formatWebhookDetail } from '../../lib/format.js';
-import type Linq from '@linqapp/sdk';
-
-type WebhookEventType = Linq.WebhookSubscriptions.WebhookSubscriptionCreateParams['subscribed_events'][number];
-
-const WEBHOOK_EVENTS: WebhookEventType[] = [
-  'message.sent',
-  'message.received',
-  'message.read',
-  'message.delivered',
-  'message.failed',
-  'reaction.added',
-  'reaction.removed',
-  'participant.added',
-  'participant.removed',
-  'chat.created',
-  'chat.group_name_updated',
-  'chat.group_icon_updated',
-  'chat.group_name_update_failed',
-  'chat.group_icon_update_failed',
-  'chat.typing_indicator.started',
-  'chat.typing_indicator.stopped',
-  'phone_number.status_updated',
-];
+import {
+  fetchWebhookEvents,
+  findInvalidEvents,
+  invalidEventsMessage,
+  parseEventList,
+  type WebhookEventType,
+} from '../../lib/webhook-events.js';
 
 export default class WebhooksUpdate extends BaseCommand {
   static override description = 'Update a webhook subscription';
@@ -80,18 +64,6 @@ export default class WebhooksUpdate extends BaseCommand {
       bail(this, flags.json, 'At least one of --url, --events, --activate, or --deactivate is required');
     }
 
-    // Validate events if provided
-    let subscribedEvents: WebhookEventType[] | undefined;
-    if (flags.events) {
-      const eventList = flags.events.split(',').map((e) => e.trim());
-      for (const event of eventList) {
-        if (!WEBHOOK_EVENTS.includes(event as WebhookEventType)) {
-          bail(this, flags.json, `Invalid event: ${event}. Valid events: ${WEBHOOK_EVENTS.join(', ')}`);
-        }
-      }
-      subscribedEvents = eventList as WebhookEventType[];
-    }
-
     // Determine is_active value
     let isActive: boolean | undefined;
     if (flags.activate) {
@@ -103,6 +75,22 @@ export default class WebhooksUpdate extends BaseCommand {
     const config = await loadConfig(flags.profile);
     const token = requireToken(flags.token, config);
     const client = createApiClient(token);
+
+    let subscribedEvents: WebhookEventType[] | undefined;
+    if (flags.events) {
+      let validEvents: WebhookEventType[];
+      try {
+        validEvents = await fetchWebhookEvents(client);
+      } catch (e) {
+        bail(this, flags.json, e);
+      }
+      const eventList = parseEventList(flags.events);
+      const invalid = findInvalidEvents(eventList, validEvents);
+      if (invalid.length > 0) {
+        bail(this, flags.json, invalidEventsMessage(invalid));
+      }
+      subscribedEvents = eventList as WebhookEventType[];
+    }
 
     try {
       const data = await client.webhookSubscriptions.update(args.subscriptionId, {

@@ -156,6 +156,10 @@ describe('webhooks listen', { timeout: 15000 }, () => {
       const url = urlArg;
       const method = initArg?.method ?? 'GET';
 
+      if (url.endsWith('/v3/webhook-events')) {
+        return createMockResponse(200, { doc_url: 'https://docs.linqapp.com/guides/webhooks/events', events: ['message.received', 'message.sent', 'poll.vote.added'] });
+      }
+
       if (url.includes('/webhook-subscriptions') && !url.includes('/webhook-subscriptions/') && method === 'POST') {
         return createMockResponse(201, {
           id: 'wh_test123',
@@ -354,6 +358,7 @@ describe('webhooks listen', { timeout: 15000 }, () => {
 
   it('rejects invalid event names', async () => {
     const config = await Config.load({ root: process.cwd() });
+    setupApiMocks();
     const cmd = new WebhooksListen(['--events', 'invalid.event'], config);
     captureOutput(cmd);
     await expect(cmd.run()).rejects.toThrow('EEXIT: 1');

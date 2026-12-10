@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import WebhooksCreate from '../../../src/commands/webhooks/create.js';
+import { CATALOG_EVENTS, callsExcludingCatalog, mockWithEventCatalog } from '../../helpers/webhook-events.js';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -39,7 +40,7 @@ describe('webhooks create', () => {
   });
 
   it('creates webhook with specified events', async () => {
-    mockFetch.mockResolvedValue(
+    mockWithEventCatalog(mockFetch, () =>
       createMockResponse(201, {
         id: 'webhook-123',
         created_at: '2024-01-15T10:00:00Z',
@@ -58,8 +59,8 @@ describe('webhooks create', () => {
     );
     await cmd.run();
 
-    expect(mockFetch).toHaveBeenCalledOnce();
-    const [url, init] = mockFetch.mock.calls[0];
+    expect(callsExcludingCatalog(mockFetch)).toHaveLength(1);
+    const [url, init] = callsExcludingCatalog(mockFetch)[0];
     expect(url).toBe('https://api.linqapp.com/api/partner/v3/webhook-subscriptions');
     expect((init as RequestInit).method).toBe('POST');
 
@@ -69,7 +70,7 @@ describe('webhooks create', () => {
   });
 
   it('creates webhook with all events', async () => {
-    mockFetch.mockResolvedValue(
+    mockWithEventCatalog(mockFetch, () =>
       createMockResponse(201, {
         id: 'webhook-123',
         created_at: '2024-01-15T10:00:00Z',
@@ -88,9 +89,40 @@ describe('webhooks create', () => {
     );
     await cmd.run();
 
-    const [, init] = mockFetch.mock.calls[0];
+    const [, init] = callsExcludingCatalog(mockFetch)[0];
     const body = JSON.parse((init as RequestInit).body as string);
-    expect(body.subscribed_events.length).toBeGreaterThan(5);
+    expect(body.subscribed_events).toEqual(CATALOG_EVENTS);
+  });
+
+  it('accepts events the API lists, including ones newer than this CLI', async () => {
+    mockWithEventCatalog(mockFetch, () =>
+      createMockResponse(201, {
+        id: 'webhook-123',
+        created_at: '2024-01-15T10:00:00Z',
+        is_active: true,
+        signing_secret: 'secret-123',
+        subscribed_events: ['poll.vote.added'],
+        target_url: 'https://example.com/webhook',
+        updated_at: '2024-01-15T10:00:00Z',
+      })
+    );
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksCreate(['--url', 'https://example.com/webhook', '--events', 'poll.vote.added'], config);
+    await cmd.run();
+
+    const [, init] = callsExcludingCatalog(mockFetch)[0];
+    expect(JSON.parse((init as RequestInit).body as string).subscribed_events).toEqual(['poll.vote.added']);
+  });
+
+  it('rejects events the API does not list without creating', async () => {
+    mockWithEventCatalog(mockFetch, () => createMockResponse(201, {}));
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksCreate(['--url', 'https://example.com/webhook', '--events', 'message.received,not.real'], config);
+
+    await expect(cmd.run()).rejects.toThrow('Invalid event: not.real');
+    expect(callsExcludingCatalog(mockFetch)).toHaveLength(0);
   });
 
   it('requires url flag', async () => {
