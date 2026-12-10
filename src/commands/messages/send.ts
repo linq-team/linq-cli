@@ -6,7 +6,7 @@ import { createApiClient } from '../../lib/api-client.js';
 import { formatMessageSent } from '../../lib/format.js';
 import type Linq from '@linqapp/sdk';
 
-type MessagePart = Linq.Chats.MessageSendParams['message']['parts'][number];
+type MessagePart = NonNullable<Linq.Chats.MessageSendParams['message']['parts']>[number];
 type MessageEffect = Linq.Chats.MessageSendParams['message']['effect'];
 
 const SCREEN_EFFECTS = [
