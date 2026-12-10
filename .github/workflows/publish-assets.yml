@@ -40,10 +40,22 @@ jobs:
   update-homebrew:
     needs: get-release
     runs-on: ubuntu-latest
+    environment: release-bot
     steps:
+      - name: Mint release-bot token for homebrew-tap
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          owner: linq-team
+          repositories: homebrew-tap
+          permission-contents: write
+
       - name: Update Homebrew formula
         env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
           TAG="${{ needs.get-release.outputs.tag }}"
           VERSION="${TAG#v}"
@@ -96,8 +108,10 @@ jobs:
           sed -i 's/^          //' Formula/linq.rb
 
           # Commit and push
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          BOT_USER="${APP_SLUG}[bot]"
+          BOT_ID=$(gh api "/users/${BOT_USER}" --jq .id)
+          git config user.name "${BOT_USER}"
+          git config user.email "${BOT_ID}+${BOT_USER}@users.noreply.github.com"
           git add Formula/linq.rb
           if git diff --staged --quiet; then
             echo "No changes to formula"
