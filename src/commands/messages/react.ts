@@ -8,15 +8,23 @@ import type Linq from '@linqapp/sdk';
 
 type ReactionType = Linq.MessageAddReactionParams['type'];
 
-const REACTION_TYPES: ReactionType[] = [
-  'love',
-  'like',
-  'dislike',
-  'laugh',
-  'emphasize',
-  'question',
-  'custom',
-];
+// Every reaction type the API has must appear here, so an SDK upgrade that adds one
+// fails to compile until this command decides whether to offer it.
+const REACTION_TYPE_SUPPORTED: Record<ReactionType, boolean> = {
+  love: true,
+  like: true,
+  dislike: true,
+  laugh: true,
+  emphasize: true,
+  question: true,
+  custom: true,
+  // Stickers need an emoji, URL or uploaded attachment, which this command has no flags for yet.
+  sticker: false,
+};
+
+const REACTION_TYPES = (Object.keys(REACTION_TYPE_SUPPORTED) as ReactionType[]).filter(
+  (t) => REACTION_TYPE_SUPPORTED[t]
+);
 
 export default class MessagesReact extends BaseCommand {
   static override description = 'Add or remove a reaction to a message';

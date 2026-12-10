@@ -8,7 +8,7 @@ import { formatChatCreated } from '../../lib/format.js';
 import { addBreadcrumb } from '../../lib/telemetry.js';
 import Linq from '@linqapp/sdk';
 
-type MessagePart = Linq.Chats.ChatCreateParams['message']['parts'][number];
+type MessagePart = NonNullable<Linq.Chats.ChatCreateParams['message']['parts']>[number];
 type MessageEffect = Linq.Chats.ChatCreateParams['message']['effect'];
 
 const SCREEN_EFFECTS = [
