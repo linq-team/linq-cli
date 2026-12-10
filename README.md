@@ -602,7 +602,7 @@ linq webhooks create --url https://example.com/webhook --all-events
 
 Either `--events` or `--all-events` is required.
 
-Available events: message.sent, message.received, message.read, message.delivered, message.failed, reaction.added, reaction.removed, participant.added, participant.removed, chat.created, chat.group_name_updated, chat.group_icon_updated, chat.group_name_update_failed, chat.group_icon_update_failed, chat.typing_indicator.started, chat.typing_indicator.stopped
+Valid events come from the API at run time. Run `linq webhooks events` to see the ones available to your account.
 
 #### `linq webhooks list`
 

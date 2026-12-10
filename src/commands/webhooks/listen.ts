@@ -6,10 +6,14 @@ import { BaseCommand } from '../../lib/base-command.js';
 import { loadConfig, requireToken } from '../../lib/config.js';
 import { createApiClient } from '../../lib/api-client.js';
 import { formatLogLine } from '../../lib/webhook-format.js';
+import {
+  fetchWebhookEvents,
+  findInvalidEvents,
+  NO_EVENTS_MESSAGE,
+  parseEventList,
+  type WebhookEventType,
+} from '../../lib/webhook-events.js';
 import * as crypto from 'node:crypto';
-import type Linq from '@linqapp/sdk';
-
-type WebhookEventType = Linq.WebhookSubscriptions.WebhookSubscriptionCreateParams['subscribed_events'][number];
 
 /**
  * Derive the HMAC key from a signing secret, matching the production dispatcher's
@@ -74,26 +78,6 @@ function verifiedRelayPayload(message: unknown, secret: string | null): string |
   return valid ? message.payload : null;
 }
 
-const WEBHOOK_EVENTS: WebhookEventType[] = [
-  'message.sent',
-  'message.received',
-  'message.read',
-  'message.delivered',
-  'message.failed',
-  'reaction.added',
-  'reaction.removed',
-  'participant.added',
-  'participant.removed',
-  'chat.created',
-  'chat.group_name_updated',
-  'chat.group_icon_updated',
-  'chat.group_name_update_failed',
-  'chat.group_icon_update_failed',
-  'chat.typing_indicator.started',
-  'chat.typing_indicator.stopped',
-  'phone_number.status_updated',
-];
-
 const DEFAULT_WS_URL = 'wss://9r8ugjg4s0.execute-api.us-east-1.amazonaws.com/prod';
 const DEFAULT_RELAY_URL = 'https://webhook.linqapp.com';
 const MAX_RECONNECT_DELAY = 30_000;
@@ -152,11 +136,21 @@ export default class WebhooksListen extends BaseCommand {
 
     const forwardTo = flags['forward-to'];
 
-    // Validate events if specified
+    let validEvents: WebhookEventType[];
+    try {
+      validEvents = await fetchWebhookEvents(this.client);
+    } catch (e) {
+      bail(this, flags.json, e);
+    }
+
     let subscribedEvents: WebhookEventType[];
     if (flags.events) {
-      const eventList = flags.events.split(',').map((e) => e.trim());
-      const invalid = eventList.filter((e) => !WEBHOOK_EVENTS.includes(e as WebhookEventType));
+      const eventList = parseEventList(flags.events);
+      if (eventList.length === 0) {
+        this.log(chalk.red(`\n  ${NO_EVENTS_MESSAGE}\n`));
+        this.exit(1);
+      }
+      const invalid = findInvalidEvents(eventList, validEvents);
       if (invalid.length > 0) {
         this.log(chalk.red(`\n  Unknown event${invalid.length > 1 ? 's' : ''}: ${invalid.join(', ')}\n`));
         this.log(`  Run ${chalk.cyan('linq webhooks events')} to see available event types.\n`);
@@ -164,10 +158,10 @@ export default class WebhooksListen extends BaseCommand {
       }
       subscribedEvents = eventList as WebhookEventType[];
     } else {
-      subscribedEvents = [...WEBHOOK_EVENTS];
+      subscribedEvents = [...validEvents];
     }
 
-    const eventFilter = flags.events?.split(',').map((e) => e.trim()) || null;
+    const eventFilter = flags.events ? parseEventList(flags.events) : null;
 
     // Validate forward URL if specified
     if (forwardTo) {

@@ -156,6 +156,10 @@ describe('webhooks listen', { timeout: 15000 }, () => {
       const url = urlArg;
       const method = initArg?.method ?? 'GET';
 
+      if (url.endsWith('/v3/webhook-events')) {
+        return createMockResponse(200, { doc_url: 'https://docs.linqapp.com/guides/webhooks/events', events: ['message.received', 'message.sent', 'poll.vote.added'] });
+      }
+
       if (url.includes('/webhook-subscriptions') && !url.includes('/webhook-subscriptions/') && method === 'POST') {
         return createMockResponse(201, {
           id: 'wh_test123',
@@ -299,6 +303,34 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     expect(chatLogLines).toHaveLength(0);
   });
 
+  it('ignores a trailing comma in --events', async () => {
+    wsMessages = [
+      signedRelayMessage(JSON.stringify({ event_type: 'message.received', message: { id: 'msg_1', body: 'Hello' } })),
+      signedRelayMessage(JSON.stringify({ event_type: 'chat.created', chat: { id: 'chat_1' } })),
+    ];
+    setupApiMocks();
+
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksListen(['--events', 'message.received,'], config);
+    captureOutput(cmd);
+    await runAndShutdown(cmd);
+
+    const create = mockFetch.mock.calls.find(
+      ([urlArg, initArg]: [string, RequestInit?]) => urlArg.endsWith('/webhook-subscriptions') && initArg?.method === 'POST'
+    );
+    expect(JSON.parse(create![1].body as string).subscribed_events).toEqual(['message.received']);
+    expect(logs.filter((l) => l.includes('[chat.created]'))).toHaveLength(0);
+  });
+
+  it('rejects an events list with no event names', async () => {
+    setupApiMocks();
+    const config = await Config.load({ root: process.cwd() });
+    const cmd = new WebhooksListen(['--events', ','], config);
+    captureOutput(cmd);
+    await expect(cmd.run()).rejects.toThrow('EEXIT: 1');
+    expect(logs.join('\n')).toContain('No events given');
+  });
+
   it('outputs raw JSON with --json flag', async () => {
     wsMessages = [
       signedRelayMessage(JSON.stringify({ event_type: 'message.received', message: { id: 'msg_1', body: 'Hello' } })),
@@ -354,6 +386,7 @@ describe('webhooks listen', { timeout: 15000 }, () => {
 
   it('rejects invalid event names', async () => {
     const config = await Config.load({ root: process.cwd() });
+    setupApiMocks();
     const cmd = new WebhooksListen(['--events', 'invalid.event'], config);
     captureOutput(cmd);
     await expect(cmd.run()).rejects.toThrow('EEXIT: 1');
