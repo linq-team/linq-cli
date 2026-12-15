@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import type { ErrorEvent, EventHint } from '@sentry/node';
 
 type SentryModule = typeof import('@sentry/node');
 
@@ -52,6 +53,37 @@ export function isTelemetryEnabled(): boolean {
   return telemetryEnabled;
 }
 
+/**
+ * Report only the error class and stack, not the message.
+ */
+function redactErrorEvent(event: ErrorEvent, hint: EventHint): ErrorEvent {
+  delete event.message;
+  delete event.logentry;
+  delete event.extra;
+
+  for (const exception of event.exception?.values ?? []) {
+    const message = exception.value ?? '';
+    const frames = exception.stacktrace?.frames;
+    if (exception.stacktrace && frames) {
+      // error.stack starts with the message, so a message line shaped like
+      // "at foo (bar)" gets parsed as a frame.
+      exception.stacktrace.frames = frames.filter(
+        (frame) => !frame.filename || !message.includes(frame.filename)
+      );
+    }
+    exception.value = '[redacted]';
+  }
+
+  // oclif errors all report the name "Error"; the class says which one it was.
+  const original = hint.originalException;
+  const reported = event.exception?.values?.at(-1);
+  if (reported && original instanceof Error) {
+    reported.type = original.constructor.name;
+  }
+
+  return event;
+}
+
 export interface TelemetryOptions {
   environment?: string;
 }
@@ -73,18 +105,10 @@ export async function initTelemetry(options?: TelemetryOptions): Promise<void> {
     environment: options?.environment || process.env.NODE_ENV || 'production',
     // Minimal performance sampling — just enough to track command usage
     tracesSampleRate: 1.0,
-    beforeSend(event) {
-      // Strip any potentially sensitive data from breadcrumbs
-      if (event.breadcrumbs) {
-        for (const breadcrumb of event.breadcrumbs) {
-          if (breadcrumb.data) {
-            delete breadcrumb.data.token;
-            delete breadcrumb.data.phone;
-          }
-        }
-      }
-      return event;
-    },
+    includeServerName: false,
+    // Automatic breadcrumbs carry a category. Keep only our own.
+    beforeBreadcrumb: (breadcrumb) => (breadcrumb.category ? null : breadcrumb),
+    beforeSend: redactErrorEvent,
   });
 
   sentry.setTag('os', process.platform);
