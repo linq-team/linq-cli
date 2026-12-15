@@ -277,7 +277,7 @@ export async function runAuthFlow(opts: AuthFlowOptions): Promise<void> {
   await setCurrentProfile('default');
 
   if (isNewUser) {
-    addBreadcrumb('Account created');
+    addBreadcrumb('Account created', { phone: phoneNumber });
     log('');
     log(chalk.green('  ✓ Account created!\n'));
     const tier = getDisplayTier(accountLabel);
