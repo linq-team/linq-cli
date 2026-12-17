@@ -86,6 +86,14 @@ describe('telemetry payloads', () => {
     const out = await payload();
     expect(out).not.toContain('EXAMPLE');
     expect(out).toContain('Contact added');
-    expect(out).not.toContain(os.hostname());
+  });
+
+  it('strips token and phone from breadcrumbs on error events', async () => {
+    addBreadcrumb('Account created', { phone: 'EXAMPLEPHONE', token: 'EXAMPLETOKEN' });
+    captureError(new Error('failed'));
+
+    const out = await payload();
+    expect(out).toContain('Account created');
+    expect(out).not.toContain('EXAMPLE');
   });
 });

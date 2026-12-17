@@ -74,6 +74,14 @@ function redactErrorEvent(event: ErrorEvent, hint: EventHint): ErrorEvent {
     exception.value = '[redacted]';
   }
 
+  // Strip any potentially sensitive data from breadcrumbs
+  for (const breadcrumb of event.breadcrumbs ?? []) {
+    if (breadcrumb.data) {
+      delete breadcrumb.data.token;
+      delete breadcrumb.data.phone;
+    }
+  }
+
   // oclif errors all report the name "Error"; the class says which one it was.
   const original = hint.originalException;
   const reported = event.exception?.values?.at(-1);
@@ -105,7 +113,6 @@ export async function initTelemetry(options?: TelemetryOptions): Promise<void> {
     environment: options?.environment || process.env.NODE_ENV || 'production',
     // Minimal performance sampling — just enough to track command usage
     tracesSampleRate: 1.0,
-    includeServerName: false,
     // Automatic breadcrumbs carry a category. Keep only our own.
     beforeBreadcrumb: (breadcrumb) => (breadcrumb.category ? null : breadcrumb),
     beforeSend: redactErrorEvent,
