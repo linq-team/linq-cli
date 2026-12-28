@@ -251,6 +251,88 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     expect(JSON.parse(bodyText).target_url).toBe('https://test-relay.example.com/relay/test-conn-id?format=signed');
   });
 
+  function subscription(id: string, hoursOld: number, target: string) {
+    const time = new Date(Date.now() - hoursOld * 3_600_000).toISOString();
+    return { id, target_url: target, subscribed_events: ['message.received'], is_active: true, created_at: time, updated_at: time };
+  }
+
+  const deletedIds = () => mockFetch.mock.calls
+    .filter(([, init]: [string, RequestInit?]) => init?.method === 'DELETE')
+    .map(([url]: [string]) => url.split('/').pop());
+
+  it('waits for the delete when the exit signal arrives twice', async () => {
+    setupApiMocks();
+    const api = mockFetch.getMockImplementation()!;
+    let deleted = false;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        await new Promise((r) => setTimeout(r, 50));
+        deleted = true;
+      }
+      return api(url, init);
+    });
+
+    const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
+    captureOutput(cmd);
+    const promise = cmd.run();
+    await new Promise((r) => setTimeout(r, 50));
+    const { cleanup } = cmd as unknown as { cleanup(): Promise<void> };
+    void cleanup.call(cmd);
+    await cleanup.call(cmd);
+    expect(deleted).toBe(true);
+    await promise;
+    expect(deletedIds()).toEqual(['wh_test123']);
+  });
+
+  it('deletes a subscription that was still being created', async () => {
+    setupApiMocks();
+    const api = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') await new Promise((r) => setTimeout(r, 100));
+      return api(url, init);
+    });
+
+    const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
+    captureOutput(cmd);
+    await runAndShutdown(cmd);
+    expect(deletedIds()).toEqual(['wh_test123']);
+  });
+
+  it('removes only relay subscriptions that are over a day old', async () => {
+    setupApiMocks();
+    const api = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/webhook-subscriptions') && (init?.method ?? 'GET').toUpperCase() === 'GET') {
+        return createMockResponse(200, { subscriptions: [
+          subscription('wh_old', 25, 'https://test-relay.example.com/relay/a?format=signed'),
+          subscription('wh_recent', 23, 'https://test-relay.example.com/relay/b?format=signed'),
+          subscription('wh_own_server', 900, 'https://example.com/relay/c'),
+        ] });
+      }
+      return api(url, init);
+    });
+
+    const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
+    captureOutput(cmd);
+    cmd.logToStderr = () => {};
+    await runAndShutdown(cmd);
+    expect(deletedIds().sort()).toEqual(['wh_old', 'wh_test123']);
+  });
+
+  it('creates a new subscription when the old one is gone after a reconnect', async () => {
+    setupApiMocks();
+    const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
+    captureOutput(cmd);
+    const promise = cmd.run();
+    await new Promise((r) => setTimeout(r, 50));
+    lastMockWs!.close(); // the update of wh_test123 answers 404
+    await new Promise((r) => setTimeout(r, 1200));
+    await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
+    await promise;
+    const posts = mockFetch.mock.calls.filter(([, init]: [string, RequestInit?]) => init?.method === 'POST');
+    expect(posts).toHaveLength(2);
+  });
+
   // TODO: This test needs per-test ws module mocking which vi.mock doesn't support
   it.skip('handles authentication failure via WebSocket close code 4001', async () => {
     // Override mock to simulate auth rejection

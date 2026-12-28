@@ -4,6 +4,7 @@ import chalk from 'chalk';
 import WebSocket from 'ws';
 import { BaseCommand } from '../../lib/base-command.js';
 import { loadConfig, requireToken } from '../../lib/config.js';
+import Linq from '@linqapp/sdk';
 import { createApiClient } from '../../lib/api-client.js';
 import { formatLogLine } from '../../lib/webhook-format.js';
 import {
@@ -81,6 +82,10 @@ function verifiedRelayPayload(message: unknown, secret: string | null): string |
 const DEFAULT_WS_URL = 'wss://9r8ugjg4s0.execute-api.us-east-1.amazonaws.com/prod';
 const DEFAULT_RELAY_URL = 'https://webhook.linqapp.com';
 const MAX_RECONNECT_DELAY = 30_000;
+const CLEANUP_TIMEOUT = 5_000;
+// The relay closes every connection within 2 hours, and each reconnect updates
+// the subscription, so one that is a day old has no listener.
+const STALE_SUBSCRIPTION_AGE = 24 * 60 * 60 * 1000;
 
 export default class WebhooksListen extends BaseCommand {
   static override description =
@@ -116,6 +121,7 @@ export default class WebhooksListen extends BaseCommand {
 
   private webhookId: string | null = null;
   private signingSecret: string | null = null;
+  private creating: Promise<void> | null = null;
   private client: ReturnType<typeof createApiClient> | null = null;
   private ws: WebSocket | null = null;
   private shuttingDown = false;
@@ -179,7 +185,7 @@ export default class WebhooksListen extends BaseCommand {
 
     // Handle shutdown on any exit signal
     const shutdown = async () => {
-      this.log('\nShutting down...');
+      if (!this.shuttingDown) this.log('\nShutting down...');
       await this.cleanup();
       process.exit(0);
     };
@@ -206,7 +212,10 @@ export default class WebhooksListen extends BaseCommand {
 
       // Create webhook subscription pointing to relay
       const webhookTarget = relayTarget(relayUrl, connectionId);
-      await this.createWebhook(webhookTarget, subscribedEvents);
+      this.creating = this.createWebhook(webhookTarget, subscribedEvents);
+      await this.creating;
+      if (this.shuttingDown) return;
+      void this.removeStaleSubscriptions(relayUrl);
 
       this.log('');
       this.log(`Listening for events... ${chalk.dim('(Ctrl+C to stop)')}`);
@@ -304,7 +313,7 @@ export default class WebhooksListen extends BaseCommand {
 
         // Update webhook target with new connectionId
         const webhookTarget = relayTarget(relayUrl, connectionId);
-        await this.updateWebhookTarget(webhookTarget);
+        await this.updateWebhookTarget(webhookTarget, subscribedEvents);
 
         this.setupMessageHandler(eventFilter, jsonOutput, forwardTo);
       } catch (error) {
@@ -464,7 +473,7 @@ export default class WebhooksListen extends BaseCommand {
     }
   }
 
-  private async updateWebhookTarget(webhookUrl: string): Promise<void> {
+  private async updateWebhookTarget(webhookUrl: string, subscribedEvents: WebhookEventType[]): Promise<void> {
     if (!this.webhookId || !this.client) return;
 
     try {
@@ -472,15 +481,48 @@ export default class WebhooksListen extends BaseCommand {
         target_url: webhookUrl,
       });
     } catch (e) {
+      if (this.shuttingDown) return;
+      if (e instanceof Linq.NotFoundError) {
+        this.log('The webhook subscription was removed. Creating a new one.');
+        this.creating = this.createWebhook(webhookUrl, subscribedEvents);
+        await this.creating;
+        return;
+      }
       this.log(`Warning: Failed to update webhook target: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  private cleanupDone = false;
+  /** Remove relay subscriptions that earlier sessions of this account left behind. */
+  private async removeStaleSubscriptions(relayUrl: string): Promise<void> {
+    if (!this.client) return;
+    try {
+      const { subscriptions } = await this.client.webhookSubscriptions.list();
+      const stale = subscriptions.filter((s) =>
+        s.id !== this.webhookId &&
+        s.target_url.startsWith(`${relayUrl}/relay/`) &&
+        Date.now() - Date.parse(s.updated_at) > STALE_SUBSCRIPTION_AGE);
+      let removed = 0;
+      for (const { id } of stale) {
+        if (this.shuttingDown) break;
+        await this.client.webhookSubscriptions.delete(id);
+        removed++;
+      }
+      if (removed > 0) this.logToStderr(`Removed ${removed} old listen subscription${removed > 1 ? 's' : ''}`);
+    } catch {
+      // Best effort: the next session tries again.
+    }
+  }
 
-  private async cleanup(): Promise<void> {
-    if (this.cleanupDone) return;
-    this.cleanupDone = true;
+  private cleanupPromise: Promise<void> | null = null;
+
+  // A dependency sends each exit signal a second time, so every caller must wait
+  // for the same cleanup instead of exiting while it is still running.
+  private cleanup(): Promise<void> {
+    this.cleanupPromise ??= this.doCleanup();
+    return this.cleanupPromise;
+  }
+
+  private async doCleanup(): Promise<void> {
     this.shuttingDown = true;
 
     // Close WebSocket
@@ -498,14 +540,25 @@ export default class WebhooksListen extends BaseCommand {
     }
     this.log(`\n${chalk.dim(`Session: ${stats.join(', ')} in ${mins}m ${secs}s`)}`);
 
-    // Delete webhook subscription
-    if (this.webhookId && this.client) {
-      try {
-        await this.client.webhookSubscriptions.delete(this.webhookId);
-        this.log(`Webhook ${this.webhookId} deleted`);
-      } catch {
-        // Ignore cleanup errors
-      }
+    // Delete webhook subscription, including one that is still being created
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), CLEANUP_TIMEOUT); });
+    const deleted = await Promise.race([this.deleteWebhook(), timeout]);
+    clearTimeout(timer);
+    if (!deleted && this.webhookId) {
+      this.logToStderr(`Could not delete webhook ${this.webhookId}. Run: linq webhooks delete ${this.webhookId}`);
+    }
+  }
+
+  private async deleteWebhook(): Promise<boolean> {
+    try {
+      await this.creating;
+      if (!this.webhookId || !this.client) return true;
+      await this.client.webhookSubscriptions.delete(this.webhookId);
+      this.log(`Webhook ${this.webhookId} deleted`);
+      return true;
+    } catch {
+      return false;
     }
   }
 }

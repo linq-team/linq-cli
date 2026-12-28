@@ -655,6 +655,7 @@ linq webhooks events
 #### `linq webhooks listen`
 
 Listen for webhook events in real time, optionally forwarding them to a local server. Creates a temporary webhook subscription that's automatically deleted when you stop.
+If a session ends without the chance to do that, for example because the machine was turned off, the next `linq webhooks listen` removes the subscription once it is a day old.
 The relay must preserve the exact webhook body and the `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers. Events without a valid signature are ignored.
 
 ```bash
