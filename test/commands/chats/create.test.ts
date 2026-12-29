@@ -180,4 +180,33 @@ describe('chats create', () => {
     await expect((cmd as any)._run()).rejects.toThrow(/EEXIT: 2/);
     expect(stdout.join('\n')).toMatch(/Missing \d required flag|Error:/s);
   });
+
+  it('retries a lost answer with the same idempotency key', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(
+      createMockResponse(201, {
+        chat: {
+          id: 'chat-123',
+          display_name: null,
+          handles: [{ id: 'h-1', handle: '+19876543210', joined_at: '2024-01-15T10:00:00Z', service: 'iMessage' }],
+          is_group: false,
+          service: 'iMessage',
+          message: {
+            id: 'msg-456',
+            delivery_status: 'sent',
+            is_read: false,
+            parts: [{ type: 'text', value: 'Hello!', reactions: null }],
+            sent_at: '2024-01-15T10:00:00Z',
+          },
+        },
+      })
+    );
+
+    const config = await Config.load({ root: process.cwd() });
+    await new ChatsCreate(['--to', '+19876543210', '--from', '+12025551234', '--message', 'Hello!'], config).run();
+
+    const keys = mockFetch.mock.calls.map(([, init]) => new Headers(init.headers).get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
 });
