@@ -208,6 +208,7 @@ export default class WebhooksListen extends BaseCommand {
     try {
       this.log('Connecting to relay...');
       const connectionId = await this.connectWebSocket(wsUrl, token);
+      if (this.shuttingDown) return;
       this.log('Connected to relay');
 
       // Create webhook subscription pointing to relay
@@ -308,6 +309,7 @@ export default class WebhooksListen extends BaseCommand {
 
       try {
         const connectionId = await this.connectWebSocket(wsUrl, token);
+        if (this.shuttingDown) return;
         this.log('Reconnected to relay');
         reconnectDelay = 1000;
 

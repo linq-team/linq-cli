@@ -260,6 +260,9 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     .filter(([, init]: [string, RequestInit?]) => init?.method === 'DELETE')
     .map(([url]: [string]) => url.split('/').pop());
 
+  const postCount = () => mockFetch.mock.calls
+    .filter(([, init]: [string, RequestInit?]) => init?.method === 'POST').length;
+
   it('waits for the delete when the exit signal arrives twice', async () => {
     setupApiMocks();
     const api = mockFetch.getMockImplementation()!;
@@ -329,8 +332,48 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     await new Promise((r) => setTimeout(r, 1200));
     await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
     await promise;
-    const posts = mockFetch.mock.calls.filter(([, init]: [string, RequestInit?]) => init?.method === 'POST');
-    expect(posts).toHaveLength(2);
+    expect(postCount()).toBe(2);
+  });
+
+  it('creates no subscription when the relay answers after the command was stopped', async () => {
+    setupApiMocks();
+    (globalThis as any).__createMockWS = (url: string) => {
+      const ws = createMockWS(url);
+      ws.send = vi.fn(); // the answer comes later
+      return ws;
+    };
+    try {
+      const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
+      captureOutput(cmd);
+      const promise = cmd.run();
+      await new Promise((r) => setTimeout(r, 50));
+      await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
+      lastMockWs!._emit('message', { data: JSON.stringify({ connectionId: 'test-conn-id' }) });
+      await promise;
+      expect(postCount()).toBe(0);
+    } finally {
+      (globalThis as any).__createMockWS = createMockWS;
+    }
+  });
+
+  it('tries again on the next reconnect when creating a new subscription fails', async () => {
+    setupApiMocks();
+    const api = mockFetch.getMockImplementation()!;
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && postCount() === 2) return createMockResponse(400, { error: { message: 'refused' } });
+      return api(url, init);
+    });
+    const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
+    captureOutput(cmd);
+    const promise = cmd.run();
+    await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 2; i++) {
+      lastMockWs!.close(); // the update of wh_test123 answers 404
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
+    await promise;
+    expect(postCount()).toBe(3);
   });
 
   // TODO: This test needs per-test ws module mocking which vi.mock doesn't support
