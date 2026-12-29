@@ -59,6 +59,7 @@ function createMockWS(url: string): MockWS {
           ws._emit('message', { data: JSON.stringify({ connectionId: 'test-conn-id' }) });
           // Delay events so setupMessageHandler is called first
           setTimeout(() => {
+            if (ws.readyState === 3) return; // a closed socket sends nothing
             for (const msg of wsMessages) {
               ws._emit('message', { data: JSON.stringify(msg) });
             }
@@ -179,9 +180,13 @@ describe('webhooks listen', { timeout: 15000 }, () => {
   }
 
   /** Start command, wait for events, then shut it down cleanly. */
+  const until = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 5 });
+  const listening = () => until(() => expect(logs.join('\n')).toContain('Listening for events'));
+
   async function runAndShutdown(cmd: WebhooksListen) {
     const promise = cmd.run();
-    // Let microtasks (WS open -> init -> connectionId -> events) settle
+    await listening();
+    // The mock relay sends its events 10 ms after it connects
     await new Promise((r) => setTimeout(r, 50));
     // Trigger graceful shutdown so listenLoop exits
     await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
@@ -278,7 +283,7 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
     captureOutput(cmd);
     const promise = cmd.run();
-    await new Promise((r) => setTimeout(r, 50));
+    await listening();
     const { cleanup } = cmd as unknown as { cleanup(): Promise<void> };
     void cleanup.call(cmd);
     await cleanup.call(cmd);
@@ -297,7 +302,10 @@ describe('webhooks listen', { timeout: 15000 }, () => {
 
     const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
     captureOutput(cmd);
-    await runAndShutdown(cmd);
+    const promise = cmd.run();
+    await until(() => expect(postCount()).toBe(1));
+    await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
+    await promise;
     expect(deletedIds()).toEqual(['wh_test123']);
   });
 
@@ -318,7 +326,10 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
     captureOutput(cmd);
     cmd.logToStderr = () => {};
-    await runAndShutdown(cmd);
+    const promise = cmd.run();
+    await until(() => expect(deletedIds()).toContain('wh_old'));
+    await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
+    await promise;
     expect(deletedIds().sort()).toEqual(['wh_old', 'wh_test123']);
   });
 
@@ -327,9 +338,9 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
     captureOutput(cmd);
     const promise = cmd.run();
-    await new Promise((r) => setTimeout(r, 50));
+    await listening();
     lastMockWs!.close(); // the update of wh_test123 answers 404
-    await new Promise((r) => setTimeout(r, 1200));
+    await until(() => expect(postCount()).toBe(2));
     await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
     await promise;
     expect(postCount()).toBe(2);
@@ -346,7 +357,7 @@ describe('webhooks listen', { timeout: 15000 }, () => {
       const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
       captureOutput(cmd);
       const promise = cmd.run();
-      await new Promise((r) => setTimeout(r, 50));
+      await until(() => expect(lastMockWs?.send).toHaveBeenCalled());
       await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
       lastMockWs!._emit('message', { data: JSON.stringify({ connectionId: 'test-conn-id' }) });
       await promise;
@@ -366,11 +377,11 @@ describe('webhooks listen', { timeout: 15000 }, () => {
     const cmd = new WebhooksListen([], await Config.load({ root: process.cwd() }));
     captureOutput(cmd);
     const promise = cmd.run();
-    await new Promise((r) => setTimeout(r, 50));
-    for (let i = 0; i < 2; i++) {
-      lastMockWs!.close(); // the update of wh_test123 answers 404
-      await new Promise((r) => setTimeout(r, 1200));
-    }
+    await listening();
+    lastMockWs!.close(); // the update of wh_test123 answers 404
+    await until(() => expect(logs.join('\n')).toContain('Reconnect failed'));
+    lastMockWs!.close();
+    await until(() => expect(postCount()).toBe(3));
     await (cmd as unknown as { cleanup(): Promise<void> }).cleanup();
     await promise;
     expect(postCount()).toBe(3);
