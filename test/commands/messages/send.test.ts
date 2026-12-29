@@ -126,4 +126,27 @@ describe('messages send', () => {
 
     await expect(cmd.run()).rejects.toThrow('Missing 1 required arg');
   });
+
+  it('retries a lost answer with the same idempotency key', async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(
+      createMockResponse(202, {
+        chat_id: 'chat-123',
+        message: {
+          id: 'msg-456',
+          delivery_status: 'sent',
+          is_read: false,
+          parts: [{ type: 'text', value: 'Hello!', reactions: null }],
+          sent_at: '2024-01-15T10:00:00Z',
+        },
+      })
+    );
+
+    const config = await Config.load({ root: process.cwd() });
+    await new MessagesSend(['chat-123', '--message', 'Hello!'], config).run();
+
+    const keys = mockFetch.mock.calls.map(([, init]) => new Headers(init.headers).get('idempotency-key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
 });
