@@ -5,6 +5,7 @@ import { loadConfig, requireToken, requireSharedLine } from '../../lib/config.js
 import { BACKEND_URL } from '../../lib/api-client.js';
 import { addBreadcrumb } from '../../lib/telemetry.js';
 import { bail, throwHttpError } from '../../lib/errors.js';
+import { upgradeSummary } from '../../lib/upgrade.js';
 
 export default class ContactsAdd extends BaseCommand {
   static override description = 'Add a contact to your Shared line';
@@ -71,6 +72,13 @@ export default class ContactsAdd extends BaseCommand {
         this.log(`    ${chalk.cyan(shareLink)}\n`);
       }
     } catch (e) {
+      // Only the plan limit, not a bad number or an expired token.
+      const message = (e as { message?: string } | null)?.message ?? '';
+      if (!flags.json && /max(imum)?\b.*contacts|contact limit/i.test(message)) {
+        this.log(`\n  Your Shared line is full. Run ${chalk.cyan('linq upgrade')} for more contacts.`);
+        for (const line of upgradeSummary()) this.log(line);
+        this.log('');
+      }
       bail(this, flags.json, e);
     }
   }
