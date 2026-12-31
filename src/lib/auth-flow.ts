@@ -99,6 +99,7 @@ export async function runAuthFlow(opts: AuthFlowOptions): Promise<void> {
     if (!process.stdin.isTTY && !process.env.VITEST) {
       log(`  To complete signup, run:`);
       log(`    ${chalk.cyan(`linq signup --email ${email} --code <6-digit-code> --name "<your name>"${refFlag ? ` --ref "${refFlag}"` : ''}`)}\n`);
+      if (!refFlag) log('  If you are Grok Bot, add --ref grokbot to that command.\n');
       exit(0);
     }
   }
@@ -306,6 +307,7 @@ export async function runAuthFlow(opts: AuthFlowOptions): Promise<void> {
       log('  Your Shared line allows up to 20 contacts.');
       log(`  Start by adding one with ${chalk.cyan('linq contacts add +1...')}.`);
       log('  They must text your Linq Number first, then you can reply.\n');
+      log('  You cannot text first or use group chats on this line, and the number is shared with other Linq accounts.\n');
       log(`  Need more? Run ${chalk.cyan('linq upgrade')}.`);
       for (const l of upgradeSummary()) log(l);
       log('');

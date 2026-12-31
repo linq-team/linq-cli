@@ -104,9 +104,11 @@ linq signup --email dev@example.com
 linq signup --email dev@example.com --code 123456 --name "Dev User"
 ```
 
+Grok Bot: add `--ref grokbot` to both commands.
+
 #### `linq upgrade`
 
-Show the paid plan and open checkout. With `--json`, returns the price, terms and checkout link.
+Show the paid plan and open checkout. Business is a recurring $260 a month and comes with a new number. With `--json`, returns the price, terms and checkout link.
 
 ```bash
 linq upgrade

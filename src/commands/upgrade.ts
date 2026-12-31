@@ -3,7 +3,7 @@ import open from 'open';
 import chalk from 'chalk';
 import { BaseCommand } from '../lib/base-command.js';
 import { loadConfig, getAccountLabel, getDisplayTier } from '../lib/config.js';
-import { AGENT_PURCHASE_NOTE, BUSINESS_PLAN, UPGRADE_URL, upgradeSummary } from '../lib/upgrade.js';
+import { BUSINESS_PLAN, UPGRADE_URL, upgradeSummary } from '../lib/upgrade.js';
 
 const SUPPORT_EMAIL = 'support@linqapp.com';
 const PAID_MESSAGE =
@@ -49,7 +49,6 @@ export default class Upgrade extends BaseCommand {
         action: 'open',
         url: UPGRADE_URL,
         plan: BUSINESS_PLAN,
-        note: AGENT_PURCHASE_NOTE,
       }, null, 2));
       return;
     }

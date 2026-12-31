@@ -34,14 +34,16 @@ describe('upgrade offer', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  it('--json carries the price, terms and approval note', async () => {
+  it('--json carries the recurring price, new-number and account notes', async () => {
     const cmd = new Upgrade(['--json'], await Config.load({ root: process.cwd() }));
     const log = vi.spyOn(cmd, 'log').mockImplementation(() => {});
     await cmd.run();
     const out = JSON.parse(log.mock.calls[0][0] as string);
     expect(out.url).toBe('https://dashboard.linqapp.com/checkout');
     expect(out.plan.price).toBe('$260/month');
-    expect(out.note).toMatch(/clear yes/);
+    expect(out.plan.billing).toMatch(/recurring purchase: \$260 is charged every month/);
+    expect(out.plan.number).toMatch(/new number/);
+    expect(out.plan.account).toMatch(/oldest/);
   });
 
   it.each([
