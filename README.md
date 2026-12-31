@@ -97,6 +97,22 @@ linq signup
 
 The flow: enter email → check inbox for the 6-digit code → enter the code → enter your name. You're in.
 
+To sign up without prompts (scripts and AI agents), run it twice, with the account owner's own email:
+
+```bash
+linq signup --email dev@example.com
+linq signup --email dev@example.com --code 123456 --name "Dev User"
+```
+
+#### `linq upgrade`
+
+Show the paid plan and open checkout. With `--json`, returns the price, terms and checkout link.
+
+```bash
+linq upgrade
+linq upgrade --json
+```
+
 #### `linq login`
 
 Authenticate with an API token. Run bare to paste your token interactively, or use `--token` to pass it directly.

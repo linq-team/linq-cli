@@ -3,8 +3,8 @@ import open from 'open';
 import chalk from 'chalk';
 import { BaseCommand } from '../lib/base-command.js';
 import { loadConfig, getAccountLabel, getDisplayTier } from '../lib/config.js';
+import { AGENT_PURCHASE_NOTE, BUSINESS_PLAN, UPGRADE_URL, upgradeSummary } from '../lib/upgrade.js';
 
-const UPGRADE_URL = 'https://dashboard.linqapp.com/checkout';
 const SUPPORT_EMAIL = 'support@linqapp.com';
 const PAID_MESSAGE =
   'Please contact your Linq Account Manager to add more lines or email support@linqapp.com.';
@@ -48,11 +48,16 @@ export default class Upgrade extends BaseCommand {
         tier: tier ?? 'Free',
         action: 'open',
         url: UPGRADE_URL,
+        plan: BUSINESS_PLAN,
+        note: AGENT_PURCHASE_NOTE,
       }, null, 2));
       return;
     }
 
-    this.log(`\n  Opening ${chalk.cyan(UPGRADE_URL)}\n`);
+    this.log('');
+    for (const line of upgradeSummary()) this.log(line);
+    this.log(`\n  ${process.stdout.isTTY ? 'Opening' : 'Check out at'} ${chalk.cyan(UPGRADE_URL)}`);
+    this.log('  Sign in with the email on this account.\n');
     if (process.stdout.isTTY) {
       try {
         await open(UPGRADE_URL);
